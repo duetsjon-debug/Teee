@@ -1,0 +1,143 @@
+-- ==================== CONFIGURATION ====================
+local player = game:GetService("Players").LocalPlayer
+local jumpPower = 56.5
+local boostEnabled = true
+local boostArmed = false
+local cooldown = false
+local shiftLocked = false
+
+-- ==================== CREATE CUSTOM UI ====================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "KaliMobileUI"
+ScreenGui.Parent = player:WaitForChild("PlayerGui")
+ScreenGui.ResetOnSpawn = false
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Parent = ScreenGui
+MainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+MainFrame.Position = UDim2.new(0.5, -100, 0.5, -75)
+MainFrame.Size = UDim2.new(0, 200, 0, 160)
+MainFrame.Visible = false
+Instance.new("UICorner", MainFrame)
+
+local Title = Instance.new("TextLabel")
+Title.Parent = MainFrame
+Title.Size = UDim2.new(1, 0, 0, 30)
+Title.Text = "KALI HUB"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 14
+
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Parent = MainFrame
+ToggleBtn.Position = UDim2.new(0.1, 0, 0.25, 0)
+ToggleBtn.Size = UDim2.new(0.8, 0, 0, 35)
+ToggleBtn.Text = "Boost: ON"
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(50, 150, 50)
+ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleBtn.Font = Enum.Font.GothamBold
+
+ToggleBtn.MouseButton1Click:Connect(function()
+    boostEnabled = not boostEnabled
+    ToggleBtn.Text = "Boost: " .. (boostEnabled and "ON" or "OFF")
+    ToggleBtn.BackgroundColor3 = boostEnabled and Color3.fromRGB(50, 150, 50) or Color3.fromRGB(150, 50, 50)
+end)
+
+local PowerLabel = Instance.new("TextLabel")
+PowerLabel.Parent = MainFrame
+PowerLabel.Position = UDim2.new(0.1, 0, 0.52, 0)
+PowerLabel.Size = UDim2.new(0.8, 0, 0, 25)
+PowerLabel.Text = "Power: 55.5"
+PowerLabel.BackgroundTransparency = 1
+PowerLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+PowerLabel.Font = Enum.Font.GothamBold
+PowerLabel.TextSize = 15
+
+local function CreateAdjBtn(text, pos, val)
+    local btn = Instance.new("TextButton")
+    btn.Parent = MainFrame
+    btn.Position = pos
+    btn.Size = UDim2.new(0.35, 0, 0, 30)
+    btn.Text = text
+    btn.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Font = Enum.Font.GothamBold
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+    btn.MouseButton1Click:Connect(function()
+        jumpPower = math.max(0, jumpPower + val)
+        PowerLabel.Text = "Power: " .. string.format("%.1f", jumpPower)
+    end)
+end
+
+CreateAdjBtn("- 0.5", UDim2.new(0.1, 0, 0.72, 0), -0.5)
+CreateAdjBtn("+ 1.0", UDim2.new(0.55, 0, 0.72, 0), 1.0)
+
+local OpenBtn = Instance.new("TextButton")
+OpenBtn.Parent = ScreenGui
+OpenBtn.Size = UDim2.new(0, 80, 0, 28)
+OpenBtn.Position = UDim2.new(0.5, -40, 0.05, 0)
+OpenBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 60)
+OpenBtn.Text = "Kali Hub"
+OpenBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+OpenBtn.Font = Enum.Font.GothamBold
+OpenBtn.TextSize = 11
+Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(0, 14)
+
+OpenBtn.MouseButton1Click:Connect(function()
+    MainFrame.Visible = not MainFrame.Visible
+end)
+
+-- Dragging
+local dragging, dragInput, dragStart, startPos
+OpenBtn.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = OpenBtn.Position
+    end
+end)
+
+game:GetService("UserInputService").InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        OpenBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+game:GetService("UserInputService").InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+-- ==================== FRAME-PERFECT PHYSICS ====================
+game:GetService("RunService").RenderStepped:Connect(function()
+    local current = (game:GetService("UserInputService").MouseBehavior == Enum.MouseBehavior.LockCenter)
+    if shiftLocked and not current and boostEnabled then
+        boostArmed = true
+        task.delay(0.4, function() boostArmed = false end) 
+    end
+    shiftLocked = current
+end)
+
+game:GetService("UserInputService").JumpRequest:Connect(function()
+    if not boostArmed or cooldown or not boostEnabled then return end
+    
+    local char = player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChild("Humanoid")
+    
+    if hrp and hum and hum.FloorMaterial ~= Enum.Material.Air then
+        cooldown = true
+        boostArmed = false
+        
+        -- Instant Velocity Update (The most reliable way for exact heights)
+        -- We set it directly and then let Roblox gravity take over naturally
+        hrp.AssemblyLinearVelocity = Vector3.new(hrp.AssemblyLinearVelocity.X, jumpPower, hrp.AssemblyLinearVelocity.Z)
+        
+        task.wait(0.5) 
+        cooldown = false
+    end
+end)
